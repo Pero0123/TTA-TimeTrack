@@ -4,33 +4,13 @@ from datetime import datetime
 class Base(DeclarativeBase):
     pass
 
-class UserDB(Base):
-    __tablename__ = "users"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    email: Mapped[str] = mapped_column(unique=True, nullable=False)
-    age: Mapped[int] = mapped_column(Integer, nullable=False)
-    student_id: Mapped[str] = mapped_column(unique=True, nullable=False)
-    projects: Mapped[list["ProjectDB"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
-    # A) Related table (one-to-many relationship with UserDB -one user could have many projects)
 
-class ProjectDB(Base):
-    __tablename__ = "projects"
+class TimeEntriesDB(Base):
+    __tablename__ = "time_entries"
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String, nullable=False)
-    startTime: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    endTime: Mapped[datetime] = mapped_column(DateTime, nullable=True)
-    duration: Mapped[datetime] = mapped_column(DateTime, nullable=True)
-    description: Mapped[str] = mapped_column(String, nullable=True)
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), 
-    nullable=False)
-    owner: Mapped["UserDB"] = relationship(back_populates="projects")
-    # B) Independent table
+    name: Mapped[str] = mapped_column(nullable=False)
+    startTime: Mapped[datetime] = mapped_column(nullable=False)
+    endTime: Mapped[datetime] = mapped_column(nullable=True)
+    duration: Mapped[int] = mapped_column(Integer, nullable=True)
 
-class CourseDB(Base):
-    __tablename__ = "courses"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    code: Mapped[str] = mapped_column(unique=True) 
-    name: Mapped[str] = mapped_column(nullable=False) # required field
-    credits: Mapped[int] = mapped_column(nullable=False) # required field
 

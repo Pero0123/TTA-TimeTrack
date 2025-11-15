@@ -1,167 +1,83 @@
-from fastapi import FastAPI, Depends, HTTPException, status, Response
-from sqlalchemy import update
+from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import selectinload
+from datetime import datetime
 from .database import engine, SessionLocal
-from .models import Base, UserDB, CourseDB, ProjectDB
-from .schemas import (
-    UserCreate, UserRead, UserPartialUpdate,
-    CourseCreate, CourseRead,
-    ProjectCreate, ProjectRead, ProjectPartialUpdate,
-    ProjectReadWithOwner, ProjectCreateForUser
-)
-from datetime import datetime, time
+from .models import Base, TimeEntriesDB
+from .schemas import StartTimeEntry, RetrieveTimeEntry
 
 app = FastAPI()
 
+# Create tables if they don't exist
 Base.metadata.create_all(bind=engine)
+
+
+# Dependency for DB session
 def get_db():
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
+
+
+# Optional helper: commit or rollback
 def commit_or_rollback(db: Session, error_msg: str):
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail=error_msg)
-    
+
+
+# Health check
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
-#Courses
-@app.post("/api/courses", response_model=CourseRead, status_code=201, summary="You could add details")
-def create_course(course: CourseCreate, db: Session = Depends(get_db)):
-    db_course = CourseDB(**course.model_dump())
-    db.add(db_course)
-    commit_or_rollback(db, "Course already exists")
-    db.refresh(db_course)
-    return db_course
+#Get all entries
+@app.get("/api/entries", response_model=list[RetrieveTimeEntry])
+def get_all_entries(db: Session = Depends(get_db)):
+    entries = db.query(TimeEntriesDB).all()
+    return entries
 
-@app.get("/api/courses", response_model=list[CourseRead])
-def list_courses(limit: int = 10, offset: int = 0, db: Session = Depends(get_db)):
-    stmt = select(CourseDB).order_by(CourseDB.id).limit(limit).offset(offset)
-    return db.execute(stmt).scalars().all()
-    
-#Projects
-@app.post("/api/projects", response_model=ProjectRead, status_code=201)
-def create_project(project: ProjectCreate, db: Session = Depends(get_db)):
-    user = db.get(UserDB, project.owner_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    proj = ProjectDB(name=project.name,
-    description=project.description,
-    owner_id=project.owner_id,
-    startTime=datetime.now()
+
+#Get a single entry
+@app.get("/api/entry/{entry_id}", response_model=RetrieveTimeEntry)
+def get_entry(entry_id: int, db: Session = Depends(get_db)):
+    entry = db.get(TimeEntriesDB, entry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    return entry
+
+
+#Create new entry using post
+@app.post("/api/entry/start", response_model=RetrieveTimeEntry)
+def start_entry(payload: StartTimeEntry, db: Session = Depends(get_db)):
+    entry = TimeEntriesDB(
+        name=payload.name,
+        startTime=datetime.now(),
+        endTime=None,
+        duration=None
     )
-    db.add(proj)
-    commit_or_rollback(db, "Project creation failed")
-    db.refresh(proj)
-    return proj
+    db.add(entry)
+    commit_or_rollback(db, "Failed to create time entry")
+    db.refresh(entry)
+    return entry
 
-@app.get("/api/projects", response_model=list[ProjectRead])
-def list_projects(db: Session = Depends(get_db)):
-    stmt = select(ProjectDB).order_by(ProjectDB.id)
-    return db.execute(stmt).scalars().all()
 
-@app.get("/api/projects/{project_id}", response_model=ProjectReadWithOwner)
-def get_project_with_owner(project_id: int, db: Session = Depends(get_db)):
-    stmt = select(ProjectDB).where(ProjectDB.id ==
-    project_id).options(selectinload(ProjectDB.owner))
-    proj = db.execute(stmt).scalar_one_or_none()
-    if not proj:
-        raise HTTPException(status_code=404, detail="Project not found")
-    return proj
-    
-#Nested Routes
-@app.get("/api/users/{user_id}/projects", response_model=list[ProjectRead])
-def get_user_projects(user_id: int, db: Session = Depends(get_db)):
-    stmt = select(ProjectDB).where(ProjectDB.owner_id == user_id)
-    #space it out for debugging
-    result = db.execute(stmt)
-    rows = result.scalars().all()
-    return rows
-    #return db.execute(stmt).scalars().all()
+#Finish an existing entry using patch
+@app.patch("/api/entry/{entry_id}/finish", response_model=RetrieveTimeEntry)
+def finish_entry(entry_id: int, db: Session = Depends(get_db)):
+    entry = db.get(TimeEntriesDB, entry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    if entry.endTime is not None:
+        raise HTTPException(status_code=400, detail="Entry already finished")
 
-@app.post("/api/users/{user_id}/projects", response_model=ProjectRead, status_code=201)
-def create_user_project(user_id: int, project: ProjectCreateForUser, db: Session =
-    Depends(get_db)):
-    user = db.get(UserDB, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    proj = ProjectDB(name=project.name,
-    description=project.description, # <-- set it
-    owner_id=user_id
-    )
-    db.add(proj)
-    commit_or_rollback(db, "Project creation failed")
-    db.refresh(proj)
-    return proj
+    entry.endTime = datetime.now()
+    entry.duration = int((entry.endTime - entry.startTime).total_seconds())#update this later to show HH:MM:SS
 
-@app.get("/api/users", response_model=list[UserRead])
-def list_users(db: Session = Depends(get_db)):
-    stmt = select(UserDB).order_by(UserDB.id)
-    #Useful for debugging
-    result = db.execute(stmt)
-    users = result.scalars().all()
-    return users
-    #return list(db.execute(stmt).scalars())
-
-@app.get("/api/users/{user_id}", response_model=UserRead)
-def get_user(user_id: int, db: Session = Depends(get_db)):
-    user = db.get(UserDB, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return user
-
-@app.post("/api/users", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def add_user(payload: UserCreate, db: Session = Depends(get_db)):
-    user = UserDB(**payload.model_dump())
-    db.add(user)
-    try:
-        db.commit()
-        db.refresh(user)
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="User already exists")
-    return user
-    # DELETE a user (triggers ORM cascade -> deletes their projects too)
-
-@app.delete("/api/users/{user_id}", status_code=204)
-def delete_user(user_id: int, db: Session = Depends(get_db)) -> Response:
-    user = db.get(UserDB, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    db.delete(user) # <-- triggers cascade="all, delete-orphan" on projects
-    db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-    #https://docs.python.org/3/library/datetime.html
-
-@app.patch("/api/users/project_patch/{project_id}", response_model=ProjectRead)
-def partial_edit_project(project_id: int, payload: ProjectPartialUpdate, db: Session = Depends(get_db)):
-
-    # get fields which where sent excluding unset fields
-    new_details = db.query(ProjectDB).filter(ProjectDB.id == project_id).first()
-    new_details.endTime = datetime.now()
-    new_details.duration = new_details.endTime - new_details.startTime
-
-    if not new_details:
-        raise HTTPException(status_code=404, detail="Item not found")
- 
-    # update only the updated fields
-    update_data = payload.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(new_details, key, value)
-    try:
-        db.add(new_details)
-        db.commit()
-        db.refresh(new_details)
-    except IntegrityError:
-        db.rollback()
-    return new_details
+    commit_or_rollback(db, "Failed to finish time entry")
+    db.refresh(entry)
+    return entry
