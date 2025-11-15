@@ -12,8 +12,10 @@ from .schemas import (
     ProjectCreate, ProjectRead, ProjectPartialUpdate,
     ProjectReadWithOwner, ProjectCreateForUser
 )
+from datetime import datetime, time
 
 app = FastAPI()
+
 Base.metadata.create_all(bind=engine)
 def get_db():
     db = SessionLocal()
@@ -52,7 +54,11 @@ def create_project(project: ProjectCreate, db: Session = Depends(get_db)):
     user = db.get(UserDB, project.owner_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    proj = ProjectDB(name=project.name,description=project.description,owner_id=project.owner_id,)
+    proj = ProjectDB(name=project.name,
+    description=project.description,
+    owner_id=project.owner_id,
+    startTime=datetime.now()
+    )
     db.add(proj)
     commit_or_rollback(db, "Project creation failed")
     db.refresh(proj)
@@ -134,3 +140,28 @@ def delete_user(user_id: int, db: Session = Depends(get_db)) -> Response:
     db.delete(user) # <-- triggers cascade="all, delete-orphan" on projects
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    #https://docs.python.org/3/library/datetime.html
+
+@app.patch("/api/users/project_patch/{project_id}", response_model=ProjectRead)
+def partial_edit_project(project_id: int, payload: ProjectPartialUpdate, db: Session = Depends(get_db)):
+
+    # get fields which where sent excluding unset fields
+    new_details = db.query(ProjectDB).filter(ProjectDB.id == project_id).first()
+    new_details.endTime = datetime.now()
+    new_details.duration = new_details.endTime - new_details.startTime
+
+    if not new_details:
+        raise HTTPException(status_code=404, detail="Item not found")
+ 
+    # update only the updated fields
+    update_data = payload.model_dump(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(new_details, key, value)
+    try:
+        db.add(new_details)
+        db.commit()
+        db.refresh(new_details)
+    except IntegrityError:
+        db.rollback()
+    return new_details

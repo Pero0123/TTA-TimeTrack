@@ -1,6 +1,7 @@
 from typing import Annotated, Optional, List
 from annotated_types import Ge, Le
 from pydantic import BaseModel, EmailStr, ConfigDict, StringConstraints
+from datetime import datetime
 # ---------- Reusable type aliases ----------
 NameStr = Annotated[str, StringConstraints(min_length=1, max_length=100)]
 StudentIdStr = Annotated[str, StringConstraints(pattern=r"^S\d{7}$")]
@@ -32,6 +33,11 @@ class ProjectRead(BaseModel):
     name: ProjectNameStr
     description: Optional[DescStr] = None
     owner_id: int
+    startTime: datetime
+    endTime: Optional[datetime] = None
+    duration: Optional[datetime] = None
+
+
 
 class UserReadWithProjects(UserRead):
     projects: List[ProjectRead] = []
@@ -42,6 +48,7 @@ class ProjectCreate(BaseModel):
     name: ProjectNameStr
     description: Optional[DescStr] = None
     owner_id: int
+    startTime: datetime
     # Nested route: POST /api/users/{user_id}/projects (owner implied by path)
 class ProjectCreateForUser(BaseModel):
     name: ProjectNameStr
@@ -70,3 +77,14 @@ class ProjectPartialUpdate(BaseModel):
     name: Optional[ProjectNameStr] = None
     description: Optional[DescStr] = None
     owner_id: Optional[int] = None
+    startTime: Optional[datetime] = None
+    endTime: Optional[datetime] = None
+    duration: Optional[datetime] = None
+
+class ProjectTimeEntryFinish(BaseModel):
+    name: Optional[ProjectNameStr] = None
+    description: Optional[DescStr] = None
+    owner_id: Optional[int] = None
+    startTime: Optional[datetime] = None
+    endTime: Optional[datetime] = None
+    duration: Optional[datetime] = None

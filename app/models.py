@@ -1,6 +1,6 @@
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from sqlalchemy import String, Integer, ForeignKey
-
+from sqlalchemy import String, Integer, ForeignKey, DateTime
+from datetime import datetime
 class Base(DeclarativeBase):
     pass
 
@@ -18,6 +18,9 @@ class ProjectDB(Base):
     __tablename__ = "projects"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
+    startTime: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    endTime: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+    duration: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     description: Mapped[str] = mapped_column(String, nullable=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), 
     nullable=False)
